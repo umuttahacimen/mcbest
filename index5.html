@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Senin İçin Bir Gül 🌹</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #070d1f;
+            touch-action: none;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
+        }
+
+        #gl-canvas,
+        #ascii-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        #gl-canvas {
+            z-index: 1;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #ascii-canvas {
+            z-index: 2;
+        }
+
+        .overlay-top {
+            position: fixed;
+            top: max(20px, env(safe-area-inset-top));
+            left: 0;
+            right: 0;
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+            padding: 0 16px;
+        }
+
+        .title {
+            color: #fff4d8;
+            font-size: clamp(16px, 4.4vw, 24px);
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            text-shadow: 0 2px 16px rgba(255, 190, 110, 0.75);
+        }
+
+        .subtitle {
+            margin-top: 7px;
+            color: #ffbfd8;
+            font-size: clamp(13px, 3.6vw, 17px);
+            font-weight: 600;
+            letter-spacing: 0.6px;
+            text-shadow: 0 0 14px rgba(255, 85, 145, 0.85), 0 1px 8px rgba(0, 0, 0, 0.9);
+        }
+
+        .controls {
+            position: fixed;
+            bottom: max(20px, env(safe-area-inset-bottom));
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        button {
+            background: rgba(16, 22, 46, 0.82);
+            color: #fff2f7;
+            border: 1px solid rgba(255, 165, 200, 0.4);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            padding: 10px 18px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-family: inherit;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: transform 0.14s ease, background 0.2s ease;
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="overlay-top">
+        <div class="title" id="ui-title"></div>
+        <div class="subtitle" id="ui-subtitle"></div>
+    </div>
+
+    <canvas id="gl-canvas"></canvas>
+    <canvas id="ascii-canvas"></canvas>
+
+    <div class="controls">
+        <button id="heart-btn">BİR SÜRÜ KALP</button>
+        <button id="music-btn">BU DA MÜZİK</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // ==========================================
+        // KİŞİSELLEŞTİRME ALANI
+        // ==========================================
+        const CONFIG = {
+            title: "YOZGATLI KISRAĞIM 🌹",
+            subtitle: "Özür dilerim bu dünyada benim için her şeyden daha değerlisin.",
+            musicFile: "pesto.mov",
+        };
+
+        document.getElementById("ui-title").textContent = CONFIG.title;
+        document.getElementById("ui-subtitle").textContent = CONFIG.subtitle;
+
+        const glCanvas = document.getElementById("gl-canvas");
+        const asciiCanvas = document.getElementById("ascii-canvas");
+        const asciiCtx = asciiCanvas.getContext("2d", { alpha: false });
+
+        const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: "high-performance" });
+        renderer.setPixelRatio(1);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.outputEncoding = THREE.sRGBEncoding;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x091128);
+        scene.fog = new THREE.FogExp2(0x091128, 0.032);
+
+        const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 60);
+        camera.position.set(0, 1.55, 7.6);
+        camera.lookAt(0, 0.75, 0);
+
+        // Işıklandırma (Ay Işığı + Sıcak Fener Işığı)
+        const ambientLight = new THREE.AmbientLight(0x88a4dc, 0.92);
+        scene.add(ambientLight);
+
+        const moonDirLight = new THREE.DirectionalLight(0xdceaff, 1.05);
+        moonDirLight.position.set(3.5, 6.5, 4.0);
+        scene.add(moonDirLight);
+
+        const lanternLight = new THREE.PointLight(0xffb84d, 1.85, 6.5);
+        lanternLight.position.set(-1.55, 1.05, 0.95);
+        scene.add(lanternLight);
+
+        const cabinLight = new THREE.PointLight(0xffbe55, 1.4, 5.5);
+        cabinLight.position.set(2.35, 1.35, -0.8);
+        scene.add(cabinLight);
+
+        // Voksel (Blok) Yardımcı Fonksiyonu
+        function addBox(parent, w, h, d, colorHex, x, y, z, emissiveHex = 0x000000, emissiveInt = 0) {
+            const mat = emissiveHex
+                ? new THREE.MeshStandardMaterial({ color: colorHex, emissive: emissiveHex, emissiveIntensity: emissiveInt, roughness: 0.75 })
+                : new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.85 });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.position.set(x, y, z);
+            parent.add(mesh);
+            return mesh;
+        }
+
+        const worldGroup = new THREE.Group();
+        scene.add(worldGroup);
+
+        // ========================================================
+        // 1. MINECRAFT KARLI TOPRAK BLOK ZEMİNİ
+        // ========================================================
+        const blockLayout = [
+            // Ön & Orta ana platform (x, z, yükseklik kademesi)
+            [-2, 1, 0], [-1, 1, 0], [0, 1, 0], [1, 1, 0],
+            [-3, 0, 0], [-2, 0, 0], [-1, 0, 0], [0, 0, 0], [1, 0, 0], [2, 0, 0],
+            [-3, -1, 0], [-2, -1, 0], [-1, -1, 0], [0, -1, 0], [1, -1, 0], [2, -1, 0], [3, -1, 0],
+            [-3, -2, 0.35], [-2, -2, 0.35], [-1, -2, 0], [0, -2, 0], [1, -2, 0.35], [2, -2, 0.35], [3, -2, 0.35],
+            [-3, -3, 0.35], [-2, -3, 0.35], [-1, -3, 0.35], [0, -3, 0.35], [1, -3, 0.35], [2, -3, 0.35], [3, -3, 0.35]
+        ];
+
+        blockLayout.forEach(([bx, bz, yOff]) => {
+            const bSize = 0.98;
+            // Toprak gövde
+            addBox(worldGroup, bSize, 0.72, bSize, 0x6b472b, bx, -0.45 + yOff, bz);
+            // Karlı kenar şeridi
+            addBox(worldGroup, bSize + 0.01, 0.14, bSize + 0.01, 0xdceaff, bx, -0.04 + yOff, bz);
+            // Üst beyaz kar katmanı
+            addBox(worldGroup, bSize + 0.02, 0.12, bSize + 0.02, 0xf5f9ff, bx, 0.07 + yOff, bz);
+        });
+
+        // ========================================================
+        // 2. SOL KARAKTER (ELİNDE GÜL TUTAN MİNECRAFT KARAKTERİ)
+        // ========================================================
+        const boyGroup = new THREE.Group();
+        boyGroup.position.set(-0.56, 0.13, 0.25);
+        boyGroup.rotation.y = 0.26;
+        worldGroup.add(boyGroup);
+
+        // Ayakkabılar & Pantolon
+        addBox(boyGroup, 0.21, 0.14, 0.24, 0x3b3f4c, -0.115, 0.07, 0.01);
+        addBox(boyGroup, 0.21, 0.14, 0.24, 0x3b3f4c, 0.115, 0.07, 0.01);
+        addBox(boyGroup, 0.20, 0.52, 0.21, 0x344675, -0.115, 0.40, 0);
+        addBox(boyGroup, 0.20, 0.52, 0.21, 0x344675, 0.115, 0.40, 0);
+
+        // Gövde (Kahverengi Kaban + İç Kazak)
+        addBox(boyGroup, 0.46, 0.66, 0.25, 0x7a5234, 0, 0.99, 0);
+        addBox(boyGroup, 0.16, 0.56, 0.26, 0x526b8c, 0, 0.98, 0.005);
+        // Kaban düğmeleri
+        addBox(boyGroup, 0.04, 0.04, 0.27, 0xd9b382, -0.05, 1.05, 0.005);
+        addBox(boyGroup, 0.04, 0.04, 0.27, 0xd9b382, -0.05, 0.88, 0.005);
+
+        // Kırmızı Örgü Atkı
+        addBox(boyGroup, 0.50, 0.14, 0.30, 0xc92a3e, 0, 1.33, 0.01);
+        addBox(boyGroup, 0.13, 0.34, 0.07, 0xb02133, -0.14, 1.14, 0.15);
+
+        // Sol Kol (Yanda)
+        addBox(boyGroup, 0.20, 0.62, 0.21, 0x7a5234, -0.34, 0.98, 0);
+        addBox(boyGroup, 0.19, 0.13, 0.20, 0xdcb190, -0.34, 0.62, 0);
+
+        // Sağ Kol (Gülü Uzatan Kol)
+        const rightArmGroup = new THREE.Group();
+        rightArmGroup.position.set(0.34, 1.22, 0.02);
+        rightArmGroup.rotation.x = -0.78;
+        rightArmGroup.rotation.z = -0.12;
+        boyGroup.add(rightArmGroup);
+
+        addBox(rightArmGroup, 0.20, 0.54, 0.21, 0x7a5234, 0, -0.22, 0);
+        addBox(rightArmGroup, 0.19, 0.14, 0.20, 0xdcb190, 0, -0.52, 0);
+
+        // ELİNDEKİ PİKSEL GÜL (Minecraft Rose / Poppy)
+        const roseGroup = new THREE.Group();
+        roseGroup.position.set(0, -0.54, 0.14);
+        roseGroup.rotation.x = 0.65;
+        rightArmGroup.add(roseGroup);
+
+        // Yeşil Sap ve Yapraklar
+        addBox(roseGroup, 0.045, 0.44, 0.045, 0x2f8f3c, 0, 0.18, 0);
+        addBox(roseGroup, 0.12, 0.045, 0.045, 0x3ba849, 0.07, 0.14, 0);
+        addBox(roseGroup, 0.11, 0.045, 0.045, 0x267531, -0.06, 0.22, 0);
+        // Katmanlı Kırmızı Gül Yaprakları
+        addBox(roseGroup, 0.20, 0.16, 0.20, 0xd91e36, 0, 0.42, 0, 0x6b0b18, 0.25);
+        addBox(roseGroup, 0.15, 0.19, 0.15, 0xff334b, 0, 0.45, 0, 0x801020, 0.3);
+        addBox(roseGroup, 0.08, 0.06, 0.08, 0x990f24, 0, 0.54, 0);
+
+        // Baş ve Yüz
+        const boyHead = new THREE.Group();
+        boyHead.position.set(0, 1.64, 0);
+        boyGroup.add(boyHead);
+
+        addBox(boyHead, 0.48, 0.48, 0.48, 0xdcb190, 0, 0, 0);
+        // Saç
+        addBox(boyHead, 0.50, 0.14, 0.50, 0x452c1b, 0, 0.20, -0.01);
+        addBox(boyHead, 0.50, 0.34, 0.14, 0x452c1b, 0, 0.06, -0.19);
+        addBox(boyHead, 0.09, 0.16, 0.22, 0x452c1b, -0.22, 0.11, -0.05);
+        addBox(boyHead, 0.09, 0.16, 0.22, 0x452c1b, 0.22, 0.11, -0.05);
+        // Gözler & Gülümseme & Sakal
+        addBox(boyHead, 0.07, 0.07, 0.03, 0xffffff, -0.13, 0.02, 0.24);
+        addBox(boyHead, 0.07, 0.07, 0.03, 0x4a2b16, -0.08, 0.02, 0.242);
+        addBox(boyHead, 0.07, 0.07, 0.03, 0xffffff, 0.13, 0.02, 0.24);
+        addBox(boyHead, 0.07, 0.07, 0.03, 0x4a2b16, 0.08, 0.02, 0.242);
+        addBox(boyHead, 0.18, 0.05, 0.03, 0x5c3a24, 0, -0.11, 0.24);
+        addBox(boyHead, 0.14, 0.04, 0.03, 0xc47d68, 0, -0.15, 0.242);
+
+        // ========================================================
+        // 3. SAĞ KARAKTER (YEŞİL BERELİ SEVİMLİ KARAKTER)
+        // ========================================================
+        const girlGroup = new THREE.Group();
+        girlGroup.position.set(0.56, 0.13, 0.22);
+        girlGroup.rotation.y = -0.32;
+        worldGroup.add(girlGroup);
+
+        // Botlar & Pantolon
+        addBox(girlGroup, 0.19, 0.14, 0.22, 0x5c3c28, -0.10, 0.07, 0.01);
+        addBox(girlGroup, 0.19, 0.14, 0.22, 0x5c3c28, 0.10, 0.07, 0.01);
+        addBox(girlGroup, 0.18, 0.48, 0.19, 0x73523d, -0.10, 0.38, 0);
+        addBox(girlGroup, 0.18, 0.48, 0.19, 0x73523d, 0.10, 0.38, 0);
+
+        // Kürklü Kışlık Kaban
+        addBox(girlGroup, 0.42, 0.62, 0.23, 0xb86b52, 0, 0.93, 0);
+        addBox(girlGroup, 0.16, 0.60, 0.245, 0xf2e4cf, 0, 0.93, 0.005);
+        addBox(girlGroup, 0.44, 0.10, 0.25, 0xf2e4cf, 0, 0.64, 0.005);
+
+        // Önde Birleşen Yeşil Eldivenli Eller
+        addBox(girlGroup, 0.17, 0.46, 0.18, 0xb86b52, -0.27, 0.96, 0.06);
+        addBox(girlGroup, 0.17, 0.46, 0.18, 0xb86b52, 0.27, 0.96, 0.06);
+        addBox(girlGroup, 0.28, 0.14, 0.18, 0x3b7a47, 0, 0.72, 0.14);
+
+        // Baş, Turuncu Saçlar & Yeşil Örgü Bere
+        const girlHead = new THREE.Group();
+        girlHead.position.set(0, 1.54, 0);
+        girlGroup.add(girlHead);
+
+        addBox(girlHead, 0.45, 0.45, 0.45, 0xf7cbb4, 0, 0, 0);
+        // Saçlar (Yan & Arka)
+        addBox(girlHead, 0.48, 0.46, 0.14, 0xe87a24, 0, -0.02, -0.18);
+        addBox(girlHead, 0.09, 0.44, 0.24, 0xe87a24, -0.21, -0.04, -0.04);
+        addBox(girlHead, 0.09, 0.44, 0.24, 0xe87a24, 0.21, -0.04, -0.04);
+        // Yeşil Gözler, Allık & Gülümseme
+        addBox(girlHead, 0.07, 0.07, 0.03, 0xffffff, -0.12, 0.01, 0.228);
+        addBox(girlHead, 0.06, 0.06, 0.03, 0x4a2b16, -0.10, 0.01, 0.230);
+        addBox(girlHead, 0.07, 0.07, 0.03, 0xffffff, 0.12, 0.01, 0.228);
+        addBox(girlHead, 0.06, 0.06, 0.03, 0x4a2b16, 0.10, 0.01, 0.230);
+        addBox(girlHead, 0.08, 0.04, 0.03, 0xff859b, -0.14, -0.06, 0.228);
+        addBox(girlHead, 0.08, 0.04, 0.03, 0xff859b, 0.14, -0.06, 0.228);
+        addBox(girlHead, 0.12, 0.04, 0.03, 0xd95b6e, 0, -0.12, 0.228);
+
+        // Yeşil Örgü Bere & Ponpon
+        addBox(girlHead, 0.50, 0.13, 0.50, 0x346e3f, 0, 0.17, 0);
+        addBox(girlHead, 0.46, 0.14, 0.46, 0x42874f, 0, 0.28, 0);
+        addBox(girlHead, 0.16, 0.12, 0.16, 0x4ea15d, 0, 0.39, 0);
+
+        // ========================================================
+        // 4. AHŞAP ÇİT VE PARLAYAN FENER (SOL ÖN)
+        // ========================================================
+        const fenceGroup = new THREE.Group();
+        fenceGroup.position.set(-1.55, 0.13, 0.95);
+        worldGroup.add(fenceGroup);
+
+        [-0.9, 0, 0.9].forEach((fx) => {
+            addBox(fenceGroup, 0.16, 0.72, 0.16, 0x8c5e35, fx, 0.36, 0);
+            addBox(fenceGroup, 0.17, 0.06, 0.17, 0xf2f7ff, fx, 0.74, 0);
+        });
+        addBox(fenceGroup, 2.0, 0.10, 0.08, 0x734b28, 0, 0.54, 0);
+        addBox(fenceGroup, 2.0, 0.10, 0.08, 0x734b28, 0, 0.28, 0);
+
+        // Fener
+        addBox(fenceGroup, 0.24, 0.28, 0.24, 0xffc65c, 0, 0.92, 0, 0xff9d2e, 0.95);
+        addBox(fenceGroup, 0.28, 0.07, 0.28, 0x2b303d, 0, 1.08, 0);
+        addBox(fenceGroup, 0.16, 0.07, 0.16, 0x2b303d, 0, 1.14, 0);
+
+        // ========================================================
+        // 5. KARLI MINECRAFT KULÜBESİ VE BACA DUMANI (SAĞ ARKA)
+        // ========================================================
+        const cabinGroup = new THREE.Group();
+        cabinGroup.position.set(2.15, 0.48, -1.85);
+        cabinGroup.rotation.y = -0.35;
+        worldGroup.add(cabinGroup);
+
+        // Taş temel & Ahşap gövde
+        addBox(cabinGroup, 1.75, 0.24, 1.45, 0x6f7582, 0, 0.12, 0);
+        addBox(cabinGroup, 1.65, 0.92, 1.35, 0x8f6239, 0, 0.68, 0);
+        // Kapı & Sıcak yanan pencereler
+        addBox(cabinGroup, 0.34, 0.64, 0.08, 0x5c3b1e, 0, 0.54, 0.66);
+        addBox(cabinGroup, 0.32, 0.32, 0.08, 0xffd166, -0.48, 0.68, 0.66, 0xffa62b, 0.9);
+        addBox(cabinGroup, 0.32, 0.32, 0.08, 0xffd166, 0.48, 0.68, 0.66, 0xffa62b, 0.9);
+
+        // Karlı üçgen kademeli çatı
+        addBox(cabinGroup, 1.92, 0.18, 1.62, 0x6b4627, 0, 1.20, 0);
+        addBox(cabinGroup, 1.94, 0.08, 1.64, 0xf2f7ff, 0, 1.31, 0);
+        addBox(cabinGroup, 1.44, 0.22, 1.56, 0x6b4627, 0, 1.42, 0);
+        addBox(cabinGroup, 1.46, 0.08, 1.58, 0xf2f7ff, 0, 1.55, 0);
+        addBox(cabinGroup, 0.88, 0.22, 1.52, 0x6b4627, 0, 1.66, 0);
+        addBox(cabinGroup, 0.90, 0.09, 1.54, 0xf2f7ff, 0, 1.80, 0);
+
+        // Tuğla Baca
+        addBox(cabinGroup, 0.30, 0.72, 0.30, 0x8c3b32, 0.45, 1.75, -0.25);
+
+        // Yükselen Baca Dumanı Blokları
+        const smokePuffs = [];
+        for (let i = 0; i < 6; i++) {
+            const puff = addBox(cabinGroup, 0.18, 0.16, 0.18, 0xb8c6db, 0.45, 2.25 + i * 0.28, -0.25);
+            smokePuffs.push({ mesh: puff, offset: i * 0.65 });
+        }
+
+        // ========================================================
+        // 6. KARLI MİNECRAFT ÇAM AĞAÇLARI
+        // ========================================================
+        function createBlockTree(x, y, z, scale = 1) {
+            const t = new THREE.Group();
+            t.position.set(x, y, z);
+            t.scale.setScalar(scale);
+
+            addBox(t, 0.34, 1.45, 0.34, 0x4d311d, 0, 0.72, 0);
+            const layers = [
+                { y: 1.05, w: 1.45 },
+                { y: 1.55, w: 1.15 },
+                { y: 2.02, w: 0.82 },
+                { y: 2.45, w: 0.48 }
+            ];
+            layers.forEach((l) => {
+                addBox(t, l.w, 0.34, l.w, 0x24593a, 0, l.y, 0);
+                addBox(t, l.w + 0.02, 0.09, l.w + 0.02, 0xeef6ff, 0, l.y + 0.20, 0);
+            });
+            worldGroup.add(t);
+        }
+
+        createBlockTree(-2.45, 0.48, -2.25, 1.15);
+        createBlockTree(-1.35, 0.48, -2.65, 0.92);
+        createBlockTree(0.35, 0.48, -2.55, 0.98);
+        createBlockTree(3.05, 0.48, -1.25, 1.05);
+
+        // ========================================================
+        // 7. KARE MİNECRAFT AYI, BULUTLAR VE YILDIZLAR
+        // ========================================================
+        const skyGroup = new THREE.Group();
+        scene.add(skyGroup);
+
+        addBox(skyGroup, 0.85, 0.85, 0.1, 0xf2f7ff, 1.45, 3.65, -7.5, 0xdbeaff, 0.85);
+        addBox(skyGroup, 0.28, 0.28, 0.12, 0xc4d4ed, 1.32, 3.75, -7.48);
+        addBox(skyGroup, 0.22, 0.22, 0.12, 0xc4d4ed, 1.60, 3.50, -7.48);
+
+        // Bloklu Gece Bulutları
+        [[-2.6, 3.4, -7.0], [2.9, 3.1, -6.8], [-0.4, 3.9, -7.8]].forEach(([cx, cy, cz]) => {
+            addBox(skyGroup, 1.55, 0.18, 0.4, 0x233357, cx, cy, cz);
+            addBox(skyGroup, 0.85, 0.14, 0.35, 0x2b3e69, cx + 0.2, cy + 0.12, cz);
+        });
+
+        // Yıldızlar
+        for (let i = 0; i < 65; i++) {
+            const s = (i % 3 === 0) ? 0.08 : 0.05;
+            addBox(
+                skyGroup,
+                s, s, 0.05,
+                0xe6f0ff,
+                (Math.random() - 0.5) * 14,
+                1.6 + Math.random() * 3.4,
+                -6.5 - Math.random() * 4,
+                0xffffff,
+                0.7
+            );
+        }
+
+        // ========================================================
+        // 8. YÜKSELEN PİKSEL KALPLER & KAR TANELERİ
+        // ========================================================
+        const pixelHearts = [];
+        // Klasik 7x6 Minecraft Piksel Kalp Matrisi
+        const HEART_MATRIX = [
+            [0, 1, 1, 0, 1, 1, 0],
+            [1, 2, 1, 1, 1, 1, 1],
+            [1, 1, 1, 1, 1, 1, 1],
+            [0, 1, 1, 1, 1, 1, 0],
+            [0, 0, 1, 1, 1, 0, 0],
+            [0, 0, 0, 1, 0, 0, 0]
+        ];
+        const redHeartMat = new THREE.MeshBasicMaterial({ color: 0xff2e4c });
+        const shineHeartMat = new THREE.MeshBasicMaterial({ color: 0xffb3c1 });
+
+        function createPixelHeartMesh() {
+            const hg = new THREE.Group();
+            const px = 0.036;
+            const geo = new THREE.BoxGeometry(px, px, px);
+            for (let r = 0; r < HEART_MATRIX.length; r++) {
+                for (let c = 0; c < HEART_MATRIX[r].length; c++) {
+                    const cell = HEART_MATRIX[r][c];
+                    if (!cell) continue;
+                    const m = new THREE.Mesh(geo, cell === 2 ? shineHeartMat : redHeartMat);
+                    m.position.set((c - 3) * px, (2.5 - r) * px, 0);
+                    hg.add(m);
+                }
+            }
+            return hg;
+        }
+
+        function spawnHeart(burst = false) {
+            const mesh = createPixelHeartMesh();
+            const sc = burst ? (0.85 + Math.random() * 0.6) : (0.65 + Math.random() * 0.45);
+            mesh.scale.setScalar(sc);
+            mesh.position.set(
+                (Math.random() - 0.5) * (burst ? 1.4 : 1.1),
+                1.65 + Math.random() * 0.45,
+                0.25 + (Math.random() - 0.5) * 0.5
+            );
+            worldGroup.add(mesh);
+            pixelHearts.push({
+                mesh,
+                baseScale: sc,
+                vy: burst ? (0.65 + Math.random() * 0.45) : (0.35 + Math.random() * 0.25),
+                vx: burst ? ((Math.random() - 0.5) * 0.6) : 0,
+                age: 0,
+                maxAge: burst ? 2.2 : 2.8,
+                phase: Math.random() * 6.28
+            });
+        }
+
+        for (let i = 0; i < 6; i++) spawnHeart(false);
+
+        function burstHearts(count = 12) {
+            for (let i = 0; i < count; i++) spawnHeart(true);
+        }
+
+        document.getElementById("heart-btn").addEventListener("click", () => burstHearts(14));
+
+        // Yağan Kare Piksel Kar Taneleri
+        const snowFlakes = [];
+        const snowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const snowGeo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
+        for (let i = 0; i < 110; i++) {
+            const fl = new THREE.Mesh(snowGeo, snowMat);
+            fl.position.set(
+                (Math.random() - 0.5) * 8.5,
+                Math.random() * 5.2,
+                (Math.random() - 0.5) * 7.5
+            );
+            scene.add(fl);
+            snowFlakes.push({
+                mesh: fl,
+                vy: 0.55 + Math.random() * 0.45,
+                phase: Math.random() * 6.28
+            });
+        }
+
+        // ========================================================
+        // 9. PİKSEL / ASCII RENDER MOTORU
+        // ========================================================
+        const ASCII_RAMP = " .·:-=+*#%@";
+        let COLS = 170, ROWS = 220, CELL_W = 4, CELL_H = 5.4;
+        let renderTarget = null;
+        let pixelBuffer = null;
+
+        function setupAsciiGrid() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+
+            renderer.setSize(w, h);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+
+            asciiCanvas.width = Math.floor(w * dpr);
+            asciiCanvas.height = Math.floor(h * dpr);
+            asciiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const targetCols = w < 640 ? 172 : 250;
+            CELL_W = w / targetCols;
+            CELL_H = CELL_W * 1.35;
+            COLS = Math.max(85, Math.floor(w / CELL_W));
+            ROWS = Math.max(65, Math.floor(h / CELL_H));
+
+            if (renderTarget) renderTarget.dispose();
+            renderTarget = new THREE.WebGLRenderTarget(COLS, ROWS, {
+                minFilter: THREE.NearestFilter,
+                magFilter: THREE.NearestFilter,
+                format: THREE.RGBAFormat
+            });
+            pixelBuffer = new Uint8Array(COLS * ROWS * 4);
+        }
+
+        window.addEventListener("resize", setupAsciiGrid);
+        setupAsciiGrid();
+
+        // ========================================================
+        // 10. DOKUNMA / SÜRÜKLEME & MÜZİK KONTROLÜ
+        // ========================================================
+        let sceneAngle = 0.0;
+        let dragVel = 0;
+        let isDragging = false;
+        let lastX = 0, downX = 0;
+
+        const musicBtn = document.getElementById("music-btn");
+        let audioPlaying = false, mp3Audio = null, audioCtx = null, melodyTimer = null;
+
+        const fallbackMelody = [
+            [329.63, 1], [392.00, 1], [440.00, 1.5], [392.00, 0.5], [329.63, 1], [293.66, 1.5],
+            [261.63, 0.5], [293.66, 1], [329.63, 1], [392.00, 1.5], [329.63, 0.5], [293.66, 2]
+        ];
+        let noteIdx = 0;
+
+        function playFallbackNote() {
+            if (!audioPlaying || !audioCtx) return;
+            const [freq, beats] = fallbackMelody[noteIdx % fallbackMelody.length];
+            noteIdx++;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(0.09, now + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.0008, now + beats * 0.45);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + beats * 0.48);
+            melodyTimer = setTimeout(playFallbackNote, beats * 420);
+        }
+
+        musicBtn.addEventListener("click", () => {
+            if (CONFIG.musicFile) {
+                if (!mp3Audio) {
+                    mp3Audio = new Audio(CONFIG.musicFile);
+                    mp3Audio.preload = "auto";
+                    mp3Audio.addEventListener("ended", () => {
+                        mp3Audio.currentTime = CONFIG.musicStart || 0;
+                        mp3Audio.play().catch(() => { });
+                    });
+                }
+                if (audioPlaying) {
+                    mp3Audio.pause();
+                    audioPlaying = false;
+                    musicBtn.textContent = "BU DA MÜZİK";
+                } else {
+                    const startSec = CONFIG.musicStart || 0;
+                    if (mp3Audio.currentTime < startSec) {
+                        try { mp3Audio.currentTime = startSec; } catch (e) { }
+                    }
+                    mp3Audio.play().then(() => {
+                        if (mp3Audio.currentTime < startSec - 0.5) {
+                            mp3Audio.currentTime = startSec;
+                        }
+                    }).catch(() => { });
+                    audioPlaying = true;
+                    musicBtn.textContent = "BENİ Bİ DURDUR";
+                }
+                return;
+            }
+
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AC();
+            }
+            if (audioCtx.state === "suspended") audioCtx.resume();
+            audioPlaying = !audioPlaying;
+            if (audioPlaying) {
+                musicBtn.textContent = "BENİ Bİ DURDUR";
+                playFallbackNote();
+            } else {
+                musicBtn.textContent = "BU DA MÜZİK";
+                clearTimeout(melodyTimer);
+            }
+        });
+
+        window.addEventListener("pointerdown", (e) => {
+            if (!audioPlaying && CONFIG.musicFile && e.target.tagName !== "BUTTON") {
+                musicBtn.click();
+            }
+            if (e.target.tagName === "BUTTON") return;
+            isDragging = true;
+            lastX = e.clientX;
+            downX = e.clientX;
+        });
+
+        window.addEventListener("pointermove", (e) => {
+            if (!isDragging) return;
+            const dx = e.clientX - lastX;
+            lastX = e.clientX;
+            sceneAngle += dx * 0.008;
+            sceneAngle = Math.max(-0.55, Math.min(0.55, sceneAngle));
+            dragVel = dx * 0.08;
+        });
+
+        window.addEventListener("pointerup", (e) => {
+            if (isDragging && Math.abs(e.clientX - downX) < 7) {
+                burstHearts(10);
+            }
+            isDragging = false;
+        });
+
+        // ========================================================
+        // 11. ANA ANİMASYON DÖNGÜSÜ
+        // ========================================================
+        let lastTime = performance.now();
+        let elapsed = 0;
+        let heartSpawnTimer = 0;
+
+        function animate(now) {
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+            elapsed += dt;
+
+            // Sahne yumuşak bakış salınımı
+            if (!isDragging) {
+                sceneAngle += dragVel * dt;
+                dragVel *= 0.9;
+                sceneAngle += (Math.sin(elapsed * 0.45) * 0.14 - sceneAngle) * dt * 1.4;
+            }
+            worldGroup.rotation.y = sceneAngle;
+
+            // Karakterlerin sevimli nefes & gül uzatma animasyonu
+            boyHead.rotation.z = Math.sin(elapsed * 2.0) * 0.04;
+            girlHead.rotation.z = -Math.sin(elapsed * 2.0 + 0.5) * 0.05;
+            rightArmGroup.rotation.x = -0.78 + Math.sin(elapsed * 2.4) * 0.05;
+
+            // Baca dumanı animasyonu
+            for (const sp of smokePuffs) {
+                const cycle = (elapsed * 0.55 + sp.offset) % 1.8;
+                sp.mesh.position.y = 2.18 + cycle * 0.95;
+                sp.mesh.position.x = 0.45 + Math.sin(elapsed * 1.8 + sp.offset) * 0.08;
+                const sc = 1.15 - (cycle / 1.8) * 0.65;
+                sp.mesh.scale.setScalar(Math.max(0.2, sc));
+            }
+
+            // Düzenli yükselen piksel kalpler
+            heartSpawnTimer += dt;
+            if (heartSpawnTimer > 0.72) {
+                heartSpawnTimer = 0;
+                spawnHeart(false);
+            }
+
+            for (let i = pixelHearts.length - 1; i >= 0; i--) {
+                const h = pixelHearts[i];
+                h.age += dt;
+                if (h.age >= h.maxAge) {
+                    worldGroup.remove(h.mesh);
+                    pixelHearts.splice(i, 1);
+                    continue;
+                }
+                h.mesh.position.y += h.vy * dt;
+                h.mesh.position.x += h.vx * dt + Math.sin(elapsed * 3.0 + h.phase) * dt * 0.15;
+                const pulse = 1 + Math.sin(elapsed * 6 + h.phase) * 0.12;
+                const fade = 1 - Math.max(0, (h.age - h.maxAge * 0.65) / (h.maxAge * 0.35));
+                h.mesh.scale.setScalar(h.baseScale * pulse * fade);
+            }
+
+            // Kar taneleri düşüşü
+            for (const fl of snowFlakes) {
+                fl.mesh.position.y -= fl.vy * dt;
+                fl.mesh.position.x += Math.sin(elapsed * 1.8 + fl.phase) * dt * 0.22;
+                if (fl.mesh.position.y < -0.5) {
+                    fl.mesh.position.y = 4.6;
+                }
+            }
+
+            // Piksel / ASCII Çizimi
+            renderer.setRenderTarget(renderTarget);
+            renderer.render(scene, camera);
+            renderer.readRenderTargetPixels(renderTarget, 0, 0, COLS, ROWS, pixelBuffer);
+
+            asciiCtx.fillStyle = "#070d1f";
+            asciiCtx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+            asciiCtx.font = `bold ${Math.max(4, Math.ceil(CELL_H * 0.96))}px ui-monospace, Menlo, Consolas, monospace`;
+            asciiCtx.textBaseline = "top";
+
+            let lastFill = "";
+            for (let row = 0; row < ROWS; row++) {
+                const srcRow = ROWS - 1 - row;
+                const rowBase = srcRow * COLS * 4;
+                const yPos = row * CELL_H;
+                for (let col = 0; col < COLS; col++) {
+                    const idx = rowBase + col * 4;
+                    const r = pixelBuffer[idx];
+                    const g = pixelBuffer[idx + 1];
+                    const b = pixelBuffer[idx + 2];
+
+                    if (r < 12 && g < 18 && b < 42) continue;
+
+                    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                    const cIdx = Math.min(ASCII_RAMP.length - 1, Math.max(1, Math.floor(lum * (ASCII_RAMP.length - 1))));
+                    const ch = ASCII_RAMP[cIdx];
+
+                    const qr = Math.min(255, ((r >> 3) << 3) + 14);
+                    const qg = Math.min(255, ((g >> 3) << 3) + 14);
+                    const qb = Math.min(255, ((b >> 3) << 3) + 14);
+                    const fill = `rgb(${qr},${qg},${qb})`;
+                    if (fill !== lastFill) {
+                        asciiCtx.fillStyle = fill;
+                        lastFill = fill;
+                    }
+                    asciiCtx.fillText(ch, col * CELL_W, yPos);
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        requestAnimationFrame(animate);
+    </script>
+</body>
+
+</html>
